@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ファイル名そろえるくん</title>
+    <!-- 必要なライブラリ -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #4CD9C0; /* ミント */
+            --primary-hover: #3BC0A8;
+            --primary-text: #319795; /* 文字用の濃いミント */
+            --bg-color: #F5F7FA;
+            --text-color: #333;
+            --card-bg: #FFFFFF;
+            --border-radius: 12px;
+            --border-color: #E2E8F0;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0; padding: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* --- ヘッダー --- */
+        header {
+            background-color: var(--card-bg);
+            padding: 12px 24px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex; align-items: flex-start; justify-content: space-between;
+            z-index: 20;
+            flex-shrink: 0;
+        }
+
+        .header-left {
+            display: flex; flex-direction: column; gap: 4px;
+        }
+
+        h1 {
+            font-size: 18px; margin: 0;
+            color: #2D3748; display: flex; align-items: center; gap: 10px;
+            font-weight: 700;
+        }
+
+        .app-description {
+            font-size: 11px; color: #718096; font-weight: normal; margin-left: 4px;
+        }
+
+        .logo-icon {
+            background: linear-gradient(135deg, var(--primary-color), #34D399);
+            color: white; width: 30px; height: 30px; border-radius: 8px;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: bold; font-size: 16px;
+        }
+
+        .app-status {
+            font-size: 11px; color: #718096;
+            background: #EDF2F7; padding: 4px 10px; border-radius: 20px; font-weight: 500;
+            display: flex; align-items: center; gap: 4px; margin-top: 4px;
+        }
+
+        /* --- ビルダーバー (上部固定) --- */
+        .builder-bar {
+            background-color: #F0FDFA;
+            border-bottom: 1px solid #B2F5EA;
+            padding: 16px 24px;
+            display: flex; flex-direction: column; gap: 10px;
+            flex-shrink: 0;
+            z-index: 15;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+        }
+
+        .builder-header {
+            display: flex; align-items: center; gap: 8px;
+        }
+
+        .builder-label {
+            font-size: 14px; font-weight: bold; color: var(--primary-text);
+            white-space: nowrap; display: flex; align-items: center; gap: 6px;
+        }
+        
+        .builder-sub {
+            font-size: 11px; color: #718096; font-weight: normal;
+        }
+
+        .builder-container {
+            display: flex; align-items: center; 
+            gap: 24px; /* チップ間の距離を広げる */
+            overflow-x: auto; padding: 4px 0;
+            margin-left: 4px;
+        }
+
+        .builder-chip {
+            background: white;
+            border: 2px solid #E2E8F0; border-radius: 8px;
+            padding: 8px 14px;
+            font-size: 13px; font-weight: 700; color: #4A5568;
+            cursor: pointer;
+            box-shadow: 0 2px 3px rgba(0,0,0,0.05);
+            display: flex; align-items: center; gap: 6px;
+            transition: all 0.15s; user-select: none;
+            white-space: nowrap;
+            position: relative;
+        }
+
+        .builder-chip:hover {
+            transform: translateY(-1px); border-color: #CBD5E0;
+        }
+        
+        /* ON状態 */
+        .builder-chip.active {
+            background-color: white;
+            border-color: var(--primary-color);
+            color: #2D3748;
+            box-shadow: 0 3px 6px rgba(76, 217, 192, 0.2);
+        }
+
+        /* OFF状態 */
+        .builder-chip.disabled {
+            opacity: 0.5; background-color: #EDF2F7; color: #A0AEC0;
+            box-shadow: none; border-color: transparent;
+        }
+
+        /* 区切り文字の表示 (チップの右側に表示) */
+        .builder-chip.active:not(:last-child)::after {
+            content: attr(data-sep);
+            position: absolute;
+            right: -20px; /* gapに応じて調整 */
+            top: 50%; transform: translateY(-50%);
+            color: var(--primary-text); font-weight: bold; font-size: 16px;
+            width: 16px; text-align: center;
+        }
+
+        .chip-icon { font-size: 14px; }
+
+        /* --- メインエリア --- */
+        .main-container {
+            display: flex; flex: 1; overflow: hidden;
+        }
+
+        /* 左パネル：リスト */
+        .left-panel {
+            flex: 1; padding: 24px;
+            overflow-y: auto;
+            display: flex; flex-direction: column; gap: 20px;
+            background-color: #F8FAFC;
+        }
+
+        /* 右パネル：設定 */
+        .right-panel {
+            width: 300px;
+            background-color: var(--card-bg);
+            border-left: 1px solid var(--border-color);
+            display: flex; flex-direction: column;
+            flex-shrink: 0;
+            z-index: 10;
+        }
+
+        .settings-content {
+            padding: 24px; overflow-y: auto; flex: 1;
+            display: flex; flex-direction: column; gap: 20px;
+        }
+
+        /* --- UIパーツ --- */
+        .control-block {
+            background: #fff; border-radius: 8px;
+            transition: opacity 0.2s;
+        }
+        .control-block.disabled-area {
+            opacity: 0.4; pointer-events: none;
+        }
+
+        .panel-title {
+            font-size: 12px; font-weight: 700; color: #718096;
+            margin-bottom: 8px; text-transform: uppercase;
+            display: flex; align-items: center; gap: 6px;
+        }
+
+        input[type="text"], input[type="number"], select, input[type="date"] {
+            width: 100%; padding: 8px 10px;
+            border: 1px solid #E2E8F0; border-radius: 6px;
+            font-size: 13px; outline: none; background-color: #F8FAFC;
+            transition: 0.2s;
+        }
+        input:focus, select:focus {
+            border-color: var(--primary-color); background-color: #fff;
+            box-shadow: 0 0 0 2px rgba(76, 217, 192, 0.1);
+        }
+
+        .divider { height: 1px; background-color: #EDF2F7; margin: 0; }
+        .flex-row { display: flex; gap: 8px; align-items: center; }
+
+        /* --- ドロップゾーン --- */
+        #drop-zone {
+            border: 2px dashed #CBD5E0; border-radius: 12px;
+            padding: 40px; text-align: center;
+            background-color: var(--card-bg);
+            transition: all 0.2s; cursor: pointer; color: #718096;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            min-height: 160px;
+        }
+        #drop-zone:hover { border-color: var(--primary-color); background-color: #F0FDFA; }
+
+        /* --- ファイルカード --- */
+        .file-card {
+            background-color: var(--card-bg); padding: 12px 16px;
+            border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+            display: flex; align-items: center; gap: 12px;
+            border: 1px solid transparent; transition: all 0.2s;
+            position: relative;
+        }
+        .file-card:hover { border-color: #E2E8F0; box-shadow: 0 4px 6px rgba(0,0,0,0.02); }
+        
+        .drag-handle { cursor: grab; color: #CBD5E0; font-size: 18px; padding: 4px; }
+        .drag-handle:hover { color: var(--primary-color); }
+
+        /* アイコンエリア */
+        .icon-wrapper {
+            display: flex; flex-direction: column; align-items: center; gap: 4px;
+            width: 44px; flex-shrink: 0;
+        }
+        .file-icon {
+            width: 36px; height: 36px; border-radius: 8px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 18px;
+        }
+        .file-ext {
+            font-size: 10px; font-weight: bold; color: #A0AEC0;
+            text-transform: uppercase;
+            max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+        }
+
+        /* アイコン色 */
+        .icon-video { background-color: #F3E8FF; color: #805AD5; }
+        .icon-audio { background-color: #FEEBC8; color: #DD6B20; }
+        .icon-image { background-color: #E0E7FF; color: #4338CA; }
+        .icon-pdf   { background-color: #FEE2E2; color: #E53E3E; }
+        .icon-excel { background-color: #C6F6D5; color: #276749; }
+        .icon-word  { background-color: #BEE3F8; color: #2C5282; }
+        .icon-other { background-color: #EDF2F7; color: #718096; }
+
+        .name-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; gap: 4px; }
+
+        /* ファイル名表示 */
+        .preview-name {
+            font-size: 15px; font-weight: bold; 
+            color: var(--primary-text); /* 黒から濃いミント色へ変更 */
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            padding-left: 2px;
+        }
+        
+        /* 編集エリア (素材編集) */
+        .edit-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #718096; }
+        .edit-label { font-size: 14px; } /* ✏️ */
+        
+        .edit-input {
+            border: 1px solid #E2E8F0; background: #F8FAFC;
+            font-size: 13px; color: #4A5568;
+            padding: 4px 8px; border-radius: 6px; width: 100%;
+            transition: all 0.2s;
+        }
+        .edit-input:focus {
+            border-color: var(--primary-color); background: #fff;
+            box-shadow: 0 0 0 2px rgba(76, 217, 192, 0.2); outline: none;
+        }
+        .edit-input:disabled {
+            background: transparent; border-color: transparent; color: #CBD5E0; cursor: not-allowed;
+            padding-left: 0;
+        }
+
+        .file-actions { display: flex; align-items: center; gap: 2px; }
+        .action-btn {
+            width: 28px; height: 28px; border-radius: 6px;
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer; color: #CBD5E0; transition: 0.2s;
+            font-size: 14px;
+        }
+        .action-btn:hover { background-color: #EDF2F7; color: #4A5568; }
+        .btn-delete { margin-left: 4px; }
+        .btn-delete:hover { background-color: #FFF5F5; color: #FC8181; }
+        
+        .action-btn.disabled {
+            opacity: 0.3; pointer-events: none; cursor: default;
+        }
+
+        /* 保存エリア */
+        .save-area { padding: 24px; border-top: 1px solid var(--border-color); background-color: white; }
+        button#download-btn {
+            width: 100%; background: linear-gradient(135deg, var(--primary-color), #34D399);
+            color: white; border: none; padding: 14px; border-radius: 10px;
+            font-size: 15px; font-weight: 700; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            box-shadow: 0 4px 6px rgba(52, 211, 153, 0.2); transition: 0.2s;
+        }
+        button#download-btn:disabled { background: #CBD5E0; box-shadow: none; cursor: not-allowed; }
+        button#download-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 12px rgba(52, 211, 153, 0.3); }
+
+        .sort-guidance {
+            text-align: center; font-size: 12px; color: var(--primary-text);
+            background-color: #E6FFFA; padding: 8px; border-radius: 6px;
+            margin-bottom: 12px; border: 1px dashed #81E6D9; display: none;
+            line-height: 1.6;
+        }
+        #file-input { display: none; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="header-left">
+            <h1><div class="logo-icon">そ</div> ファイル名そろえるくん</h1>
+            <div class="app-description">ドラッグ＆ドロップでファイルを一括リネーム・連番付けして整理整頓！</div>
+        </div>
+        <div class="app-status">🔒 外部送信なし（完全ローカル）</div>
+    </header>
+
+    <!-- ビルダーバー (上部) -->
+    <div class="builder-bar">
+        <div class="builder-header">
+            <div class="builder-label">
+                <span>⚙️</span> ファイル名のならび順
+            </div>
+        </div>
+        <div class="builder-sub">(ドラッグしてならび替え・クリックでON/OFF)</div>
+        
+        <div id="name-builder" class="builder-container">
+            <!-- チップはJSで初期化時に生成 -->
+            <div class="builder-chip active" data-type="common" data-sep="_">
+                <span class="chip-icon">🏷️</span> 共通テキスト
+            </div>
+            <div class="builder-chip active" data-type="date" data-sep="_">
+                <span class="chip-icon">📅</span> 日付
+            </div>
+            <div class="builder-chip active" data-type="numbering" data-sep="_">
+                <span class="chip-icon">🔢</span> 連番
+            </div>
+            <div class="builder-chip active" data-type="original" data-sep="_">
+                <span class="chip-icon">📄</span> 元のファイル名
+            </div>
+        </div>
+    </div>
+
+    <div class="main-container">
+        <!-- 左パネル：リスト -->
+        <div class="left-panel">
+            <div id="drop-zone">
+                <div style="font-size: 36px; margin-bottom: 10px; color:#A0AEC0;">📥</div>
+                <div style="font-weight:bold; color:#4A5568;">ファイルをドロップ</div>
+                <div style="font-size:12px; color:#A0AEC0;">クリックして選択もできます</div>
+            </div>
+            
+            <div id="sort-guidance" class="sort-guidance">
+                <!-- JSで動的にメッセージを設定 -->
+            </div>
+
+            <ul id="file-list" style="list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:10px; padding-bottom:40px;">
+                <!-- JSで描画 -->
+            </ul>
+        </div>
+
+        <!-- 右パネル：設定 -->
+        <div class="right-panel">
+            <div class="settings-content">
+                
+                <div class="control-block">
+                    <div class="panel-title">🔗 区切り文字</div>
+                    <select id="separator">
+                        <option value="_">アンダーバー (_)</option>
+                        <option value="-">ハイフン (-)</option>
+                        <option value=" ">スペース ( )</option>
+                        <option value="">なし</option>
+                    </select>
+                </div>
+                <div class="divider"></div>
+
+                <!-- 1. 共通テキスト -->
+                <div id="area-common" class="control-block">
+                    <div class="panel-title">🏷️ 共通テキスト</div>
+                    <input type="text" id="common-text" placeholder="例：会議資料">
+                </div>
+                
+                <!-- 2. 日付 -->
+                <div id="area-date" class="control-block">
+                    <div class="panel-title">📅 日付</div>
+                    <div style="display:flex; flex-direction:column; gap:8px;">
+                        <input type="date" id="date-val">
+                        <select id="date-format" style="font-size:12px; color:#4A5568;">
+                            <option value="YYYYMMDD">標準 (20260205)</option>
+                            <option value="YYMMDD">短縮 (260205)</option>
+                            <option value="JP">日本語 (2026年02月05日)</option>
+                            <option value="custom">カスタム (自由入力)</option>
+                        </select>
+                        <input type="text" id="date-custom-sep" placeholder="例: YYYY-MM-DD" style="display:none; font-size:12px;">
+                    </div>
+                </div>
+                
+                <!-- 3. 連番 -->
+                <div id="area-numbering" class="control-block">
+                    <div class="panel-title">🔢 連番</div>
+                    <div class="flex-row">
+                        <div style="flex:1;">
+                            <label style="font-size:10px; color:#718096;">開始</label>
+                            <input type="number" id="start-num" value="1" min="0">
+                        </div>
+                        <div style="flex:1;">
+                            <label style="font-size:10px; color:#718096;">桁数</label>
+                            <select id="pad-length">
+                                <option value="1">1</option>
+                                <option value="2" selected>01</option>
+                                <option value="3">001</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. 元のファイル名 -->
+                <div id="area-original" class="control-block">
+                    <div class="panel-title">📄 元のファイル名</div>
+                    <div style="font-size:11px; color:#718096; line-height: 1.5;">
+                        ※ 左側のリストで個別に文字修正ができます。<br>
+                        (上の [元のファイル名] ボタンをONにしてください)
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- 保存ボタン -->
+            <div class="save-area">
+                <button id="download-btn" disabled>
+                    <span>📦</span> ZIP作成して保存
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="file-input" multiple>
+
+    <script>
+        // --- State ---
+        let files = []; // { id, originalFile, newName, manualBase(素材としての編集名) }
+        
+        // --- DOM Elements ---
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const fileListEl = document.getElementById('file-list');
+        const downloadBtn = document.getElementById('download-btn');
+        const builderEl = document.getElementById('name-builder');
+        const sortGuidance = document.getElementById('sort-guidance');
+
+        // Inputs
+        const inputs = {
+            commonText: document.getElementById('common-text'),
+            separator: document.getElementById('separator'),
+            dateVal: document.getElementById('date-val'),
+            dateFormat: document.getElementById('date-format'),
+            dateCustomSep: document.getElementById('date-custom-sep'),
+            startNum: document.getElementById('start-num'),
+            padLength: document.getElementById('pad-length'),
+            // Areas for visual toggling
+            areaCommon: document.getElementById('area-common'),
+            areaDate: document.getElementById('area-date'),
+            areaNumbering: document.getElementById('area-numbering'),
+            areaOriginal: document.getElementById('area-original')
+        };
+
+        // --- Init ---
+        inputs.dateVal.valueAsDate = new Date();
+        
+        // --- Event Listeners ---
+        
+        // Chip Click (Toggle ON/OFF)
+        document.querySelectorAll('.builder-chip').forEach(chip => {
+            chip.addEventListener('click', (e) => {
+                chip.classList.toggle('active');
+                chip.classList.toggle('disabled');
+                updateUIState();
+                updateNames();
+            });
+        });
+
+        // Inputs
+        Object.values(inputs).forEach(el => {
+            if(el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT')) {
+                el.addEventListener('input', updateNames);
+                // フォーマット変更時の表示切り替え
+                if(el.id === 'date-format') {
+                    el.addEventListener('change', (e) => {
+                        if(e.target.value === 'custom') {
+                            inputs.dateCustomSep.style.display = 'block';
+                            // 初期値が空ならヒントを入れる
+                            if(!inputs.dateCustomSep.value) inputs.dateCustomSep.value = "YYYY-MM-DD";
+                            inputs.dateCustomSep.focus();
+                        } else {
+                            inputs.dateCustomSep.style.display = 'none';
+                        }
+                        updateNames();
+                    });
+                }
+            }
+        });
+        
+        // 区切り文字変更時はチップのdata属性も更新
+        inputs.separator.addEventListener('change', (e) => {
+            updateSeparators();
+            updateNames();
+        });
+
+        // Drag & Drop
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault(); dropZone.classList.remove('dragover');
+            handleFiles(e.dataTransfer.files);
+        });
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+
+        downloadBtn.addEventListener('click', generateZip);
+
+        // --- Sortable Init ---
+        new Sortable(builderEl, {
+            animation: 150,
+            ghostClass: 'sortable-ghost',
+            onEnd: () => {
+                updateNames();
+            }
+        });
+
+        new Sortable(fileListEl, {
+            animation: 150,
+            handle: '.drag-handle',
+            ghostClass: 'sortable-ghost',
+            onEnd: () => {
+                const newOrderIds = Array.from(fileListEl.children).map(li => li.dataset.id);
+                const newFiles = [];
+                newOrderIds.forEach(id => newFiles.push(files.find(f => f.id === id)));
+                files = newFiles;
+                updateNames();
+            }
+        });
+
+        // --- Logic ---
+
+        function handleFiles(uploadedFiles) {
+            if(uploadedFiles.length > 0) {
+                dropZone.style.padding = "10px";
+                dropZone.style.minHeight = "auto";
+                dropZone.innerHTML = `<div style="font-weight:bold; color:var(--primary-color);">＋ ファイルを追加</div>`;
+            }
+            Array.from(uploadedFiles).forEach(file => {
+                const ext = file.name.substring(file.name.lastIndexOf('.'));
+                const base = file.name.replace(ext, '');
+                
+                files.push({
+                    id: Math.random().toString(36).substring(2),
+                    originalFile: file,
+                    newName: '',
+                    manualBase: base // 初期値は元のファイル名
+                });
+            });
+            updateGuidance();
+            updateNames();
+        }
+
+        function updateSeparators() {
+            const sep = inputs.separator.value;
+            // 全チップのdata-sep属性を更新
+            document.querySelectorAll('.builder-chip').forEach(chip => {
+                let displaySep = sep;
+                if(sep === ' ') displaySep = '␣';
+                else if(sep === '') displaySep = '';
+                chip.setAttribute('data-sep', displaySep);
+            });
+        }
+
+        function updateGuidance() {
+            if (files.length === 0) {
+                sortGuidance.style.display = 'none';
+                return;
+            }
+            sortGuidance.style.display = 'block';
+
+            // 元のファイル名が有効かチェック
+            const originalChip = document.querySelector('.builder-chip[data-type="original"]');
+            const isOriginalEnabled = originalChip && originalChip.classList.contains('active');
+
+            let html = '<div>⇅ ドラッグ、またはボタンで順番を入れ替えられます</div>';
+            
+            if (isOriginalEnabled) {
+                html += '<div style="margin-top:4px; font-weight:bold; color:#e53e3e;">✏️ 「元のファイル名」のみ、個別に微修正できます</div>';
+            }
+            
+            sortGuidance.innerHTML = html;
+        }
+
+        function updateUIState() {
+            // チップの状態を見て右パネルを制御
+            const isEnabled = (type) => {
+                const chip = document.querySelector(`.builder-chip[data-type="${type}"]`);
+                return chip && chip.classList.contains('active');
+            };
+
+            const toggleArea = (area, enabled) => {
+                if(enabled) {
+                    area.classList.remove('disabled-area');
+                    area.querySelectorAll('input, select').forEach(i => i.disabled = false);
+                } else {
+                    area.classList.add('disabled-area');
+                    area.querySelectorAll('input, select').forEach(i => i.disabled = true);
+                }
+            };
+
+            toggleArea(inputs.areaCommon, isEnabled('common'));
+            toggleArea(inputs.areaDate, isEnabled('date'));
+            toggleArea(inputs.areaNumbering, isEnabled('numbering'));
+            toggleArea(inputs.areaOriginal, isEnabled('original'));
+            
+            updateSeparators();
+            updateGuidance(); // 状態が変わったらガイダンスも更新
+        }
+
+        function getFormattedDate(dateValue, format, customFormat) {
+            if (!dateValue) return "";
+            const d = new Date(dateValue);
+            const year = d.getFullYear();
+            const yearShort = String(year).slice(-2);
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+
+            switch (format) {
+                case 'YYMMDD':
+                    return `${yearShort}${month}${day}`;
+                case 'JP':
+                    return `${year}年${month}月${day}日`;
+                case 'custom':
+                    let result = customFormat || "";
+                    // プレースホルダー置換
+                    result = result.replace(/YYYY/g, year);
+                    result = result.replace(/YY/g, yearShort);
+                    result = result.replace(/MM/g, month);
+                    result = result.replace(/DD/g, day);
+                    return result;
+                case 'YYYYMMDD':
+                default:
+                    return `${year}${month}${day}`;
+            }
+        }
+
+        function calculateName(item, componentOrder, common, sep, dateStr, startN, padLen, index) {
+            const ext = item.originalFile.name.substring(item.originalFile.name.lastIndexOf('.'));
+            let parts = [];
+            
+            componentOrder.forEach(comp => {
+                if (!comp.active) return; // OFFならスキップ
+
+                if (comp.type === 'common' && common) {
+                    parts.push(common);
+                }
+                else if (comp.type === 'date' && dateStr) {
+                    parts.push(dateStr);
+                }
+                else if (comp.type === 'numbering') {
+                    const num = String(startN + index).padStart(padLen, '0');
+                    parts.push(num);
+                }
+                else if (comp.type === 'original') {
+                    // 手動編集されたベース名を使用
+                    parts.push(item.manualBase);
+                }
+            });
+
+            let finalName = parts.join(sep);
+            if (!finalName) finalName = "renamed";
+            return finalName + ext;
+        }
+
+        function updateNames() {
+            // Get current order and status from DOM
+            const chips = Array.from(builderEl.children);
+            const componentOrder = chips.map(chip => ({
+                type: chip.dataset.type,
+                active: chip.classList.contains('active')
+            }));
+
+            const common = inputs.commonText.value.trim();
+            const sep = inputs.separator.value;
+            // 日付フォーマット適用
+            const dateStr = getFormattedDate(
+                inputs.dateVal.value, 
+                inputs.dateFormat.value,
+                inputs.dateCustomSep.value
+            );
+            
+            const startN = parseInt(inputs.startNum.value) || 1;
+            const padLen = parseInt(inputs.padLength.value);
+
+            files.forEach((item, index) => {
+                item.newName = calculateName(item, componentOrder, common, sep, dateStr, startN, padLen, index);
+            });
+
+            renderList();
+            updateDownloadBtn();
+        }
+
+        function renderList() {
+            // リストを全更新するが、入力中ではない場合のみ行う
+            // ただし、順番入れ替えや設定変更時は全更新が必要
+            
+            // シンプルな戦略: 常にDOMを同期させる
+            fileListEl.innerHTML = '';
+            files.forEach((file, index) => {
+                createListItem(file, index, files.length);
+            });
+        }
+
+        function createListItem(item, index, totalCount) {
+            const li = document.createElement('li');
+            li.className = 'file-card';
+            li.dataset.id = item.id;
+            li.innerHTML = getListItemHTML(item, index, totalCount);
+            fileListEl.appendChild(li);
+        }
+
+        function getListItemHTML(item, index, totalCount) {
+            const ext = item.originalFile.name.substring(item.originalFile.name.lastIndexOf('.'));
+            
+            // アイコン判定
+            const name = item.originalFile.name.toLowerCase();
+            let iconClass = 'icon-other';
+            let iconChar = '📄';
+
+            if (name.match(/\.(mp4|mov|avi|mkv|webm)$/)) { iconClass = 'icon-video'; iconChar = '🎬'; }
+            else if (name.match(/\.(mp3|wav|aac|flac|m4a)$/)) { iconClass = 'icon-audio'; iconChar = '🎵'; }
+            else if (name.match(/\.(jpg|jpeg|png|gif|svg|webp)$/)) { iconClass = 'icon-image'; iconChar = '🖼️'; }
+            else if (name.match(/\.pdf$/)) { iconClass = 'icon-pdf'; iconChar = '📑'; }
+            else if (name.match(/\.(xls|xlsx|csv)$/)) { iconClass = 'icon-excel'; iconChar = '📊'; }
+            else if (name.match(/\.(doc|docx)$/)) { iconClass = 'icon-word'; iconChar = '📝'; }
+
+            // 元の名前編集が有効かどうか
+            const originalChip = document.querySelector('.builder-chip[data-type="original"]');
+            const isOriginalEnabled = originalChip && originalChip.classList.contains('active');
+            const disabledAttr = isOriginalEnabled ? '' : 'disabled placeholder="（無効）"';
+
+            // ボタンの有効無効
+            const upDisabled = (index === 0) ? 'disabled' : '';
+            const downDisabled = (index === totalCount - 1) ? 'disabled' : '';
+
+            return `
+                <div class="drag-handle">⋮⋮</div>
+                <div class="icon-wrapper">
+                    <div class="file-icon ${iconClass}">${iconChar}</div>
+                    <div class="file-ext">${ext}</div>
+                </div>
+                <div class="name-area">
+                    <div class="preview-name" title="${item.newName}">${item.newName}</div>
+                    <div class="edit-row">
+                        <span class="edit-label">✏️</span>
+                        <input type="text" class="edit-input" value="${item.manualBase}" 
+                            ${disabledAttr}
+                            oninput="updateManualBase('${item.id}', this.value)">
+                    </div>
+                </div>
+                <div class="file-actions">
+                    <div class="action-btn ${upDisabled}" onclick="moveFile('${item.id}', -1, event)" title="上へ">▲</div>
+                    <div class="action-btn ${downDisabled}" onclick="moveFile('${item.id}', 1, event)" title="下へ">▼</div>
+                    <div class="action-btn btn-delete" onclick="removeFile('${item.id}', event)" title="削除">✕</div>
+                </div>
+            `;
+        }
+
+        // 移動ロジック
+        window.moveFile = function(id, direction, e) {
+            e.stopPropagation();
+            const index = files.findIndex(f => f.id === id);
+            if (index < 0) return;
+            
+            const newIndex = index + direction;
+            if (newIndex < 0 || newIndex >= files.length) return;
+
+            // 配列の要素を入れ替え
+            const temp = files[index];
+            files[index] = files[newIndex];
+            files[newIndex] = temp;
+
+            updateNames(); // 再計算と再描画
+        };
+
+        // 入力時のリアルタイム更新ロジック (再描画なし)
+        window.updateManualBase = function(id, value) {
+            const file = files.find(f => f.id === id);
+            if(file) {
+                file.manualBase = value;
+                
+                // 設定値の再取得
+                const chips = Array.from(builderEl.children);
+                const componentOrder = chips.map(chip => ({
+                    type: chip.dataset.type,
+                    active: chip.classList.contains('active')
+                }));
+                const common = inputs.commonText.value.trim();
+                const sep = inputs.separator.value;
+                // 日付フォーマット適用
+                const dateStr = getFormattedDate(
+                    inputs.dateVal.value, 
+                    inputs.dateFormat.value,
+                    inputs.dateCustomSep.value
+                );
+                
+                const startN = parseInt(inputs.startNum.value) || 1;
+                const padLen = parseInt(inputs.padLength.value);
+                const index = files.indexOf(file);
+
+                // 新しい名前を計算
+                const newName = calculateName(file, componentOrder, common, sep, dateStr, startN, padLen, index);
+                file.newName = newName;
+
+                // DOMを直接更新 (renderListを呼ばない)
+                const card = document.querySelector(`.file-card[data-id="${id}"]`);
+                if(card) {
+                    const previewEl = card.querySelector('.preview-name');
+                    if(previewEl) {
+                        previewEl.textContent = newName;
+                        previewEl.title = newName; // title属性も更新
+                    }
+                }
+            }
+        };
+
+        window.removeFile = function(id, e) {
+            e.stopPropagation();
+            files = files.filter(f => f.id !== id);
+            if(files.length === 0) {
+                dropZone.innerHTML = `<div style="font-size:36px; margin-bottom:10px; color:#A0AEC0;">📥</div>
+                <div style="font-weight:bold; color:#4A5568;">ファイルをドロップ</div>
+                <div style="font-size:12px; color:#A0AEC0;">クリックして選択もできます</div>`;
+                updateGuidance(); // ガイダンス更新
+                fileListEl.innerHTML = '';
+            } else { // ファイルが残っている場合も更新が必要なケースがあるため
+                 updateGuidance();
+            }
+            updateNames();
+        };
+
+        function updateDownloadBtn() {
+            downloadBtn.disabled = files.length === 0;
+            downloadBtn.innerHTML = files.length > 0 
+                ? `<span>📦</span> ZIP作成して保存 (${files.length}件)` 
+                : `<span>📦</span> ZIP作成して保存`;
+        }
+
+        async function generateZip() {
+            if(files.length === 0) return;
+            downloadBtn.innerHTML = `<span>⏳</span> 処理中...`;
+            downloadBtn.disabled = true;
+
+            try {
+                const zip = new JSZip();
+                const usedNames = new Set();
+
+                files.forEach(item => {
+                    let fileName = item.newName;
+                    let counter = 1;
+                    while(usedNames.has(fileName)) {
+                        const ext = fileName.substring(fileName.lastIndexOf('.'));
+                        const base = fileName.replace(ext, '');
+                        fileName = `${base}(${counter})${ext}`;
+                        counter++;
+                    }
+                    usedNames.add(fileName);
+                    zip.file(fileName, item.originalFile);
+                });
+
+                const content = await zip.generateAsync({type:"blob"});
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(content);
+                link.download = "soroete_rename.zip";
+                link.click();
+            } catch(e) {
+                alert("エラー: " + e);
+            } finally {
+                updateDownloadBtn();
+            }
+        }
+    </script>
+</body>
+</html>
